@@ -297,6 +297,11 @@ export function criarSuavizador({ janela = 10, limiar = 0.6 } = {}) {
       const votos = new Map();
       for (const e of hist) if (e) votos.set(e, (votos.get(e) || 0) + 1);
 
+      // Janela inteira sem mão: a pessoa baixou a mão. A partir daqui a mesma
+      // letra pode voltar a ser aceite — é assim que se soletra «OSSO» ou
+      // «ALLO». Sem isto, uma letra repetida nunca passava.
+      if (votos.size === 0) ultimoEmitido = null;
+
       let melhor = null, n = 0;
       for (const [e, c] of votos) if (c > n) { melhor = e; n = c; }
 

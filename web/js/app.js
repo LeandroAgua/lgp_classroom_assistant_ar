@@ -1254,15 +1254,19 @@ function abrirPergunta(s) {
        · gestos gravados — k-NN sobre as amostras dele (lgp.js)
        · alfabeto ASL    — modelo pré-treinado, PROVISÓRIO e NÃO é LGP (asl.js)
 
-     Sem nenhum dos dois a app não finge: diz que não reconhece e manda
-     escrever. E em qualquer dos casos a pergunta é sempre escrita e
-     confirmada antes de ser dita em voz alta (RF22). */
+     O alfabeto ASL está disponível a todos, e é o modo por omissão de quem
+     não gravou gestos: sem ele, a câmara de um aluno novo não reconhecia
+     nada e o ecrã só servia para mandar escrever. Não é LGP — e o ecrã di-lo
+     sempre —, mas soletrar em ASL é melhor do que não poder soletrar.
+
+     Em qualquer dos casos a pergunta é sempre escrita e confirmada antes de
+     ser dita em voz alta (RF22). */
   function passoCamara() {
     const st = LGP.estatisticas();
     const temGestos = st.classes > 0;
-    // Fora do modo de teste nunca se cai no ASL: o alfabeto americano não
-    // tem utilidade nenhuma para um aluno surdo português.
-    let modo = (temGestos || !modoDev()) ? "gestos" : "asl";
+    // Quem gravou gestos começa neles; os outros começam no alfabeto ASL,
+    // que funciona sem gravar nada.
+    let modo = temGestos ? "gestos" : "asl";
     let sequencia = [];
     let soletrado = "";
 
@@ -1286,31 +1290,31 @@ function abrirPergunta(s) {
 
     function desenhar() {
       const asl = modo === "asl";
-      const tabs = modoDev();          // sem modo de teste não há escolha a fazer
+      // Só há escolha a fazer quando há gestos gravados (ou em modo de teste).
+      const tabs = temGestos || modoDev();
 
       passo.innerHTML = `
         <div class="pq-topo">
           <h3>Perguntar</h3>
           ${tabs ? `
           <div class="tabs compacto" role="tablist">
+            <button role="tab" data-modo="asl" aria-selected="${asl}">Alfabeto ASL</button>
             <button role="tab" data-modo="gestos" aria-selected="${!asl}">Gestos${temGestos ? ` ${st.classes}` : ""}</button>
-            <button role="tab" data-modo="asl" aria-selected="${asl}">ASL</button>
           </div>` : ""}
         </div>
 
         ${asl ? `
           <details class="aviso-linha">
-            <summary><b>Alfabeto ASL</b> — não é LGP</summary>
-            Não existe modelo público do alfabeto da LGP. Isto demonstra a cadeia completa:
-            câmara, pontos da mão, classificador, letra. São 24 letras — o J e o Z precisam
-            de movimento e ficam de fora.
+            <summary><b>Soletra em ASL</b> — alfabeto americano, não é LGP</summary>
+            Faz uma letra de cada vez e mantém a mão parada até ela aparecer em baixo.
+            Para repetir a mesma letra, baixa a mão e volta a fazê-la. Reconhece 24
+            letras, de A a Y — o J e o Z precisam de movimento e ficam de fora. Não existe modelo público do alfabeto da LGP; quando
+            houver, a cadeia é a mesma.
           </details>`
         : temGestos ? `
           <div class="aviso-linha plano">Reconhece só os ${st.classes} gesto${st.classes > 1 ? "s" : ""} que gravaste.</div>`
         : `
-          <div class="aviso-linha plano">${modoDev()
-            ? "Sem gestos gravados. Experimenta o alfabeto ASL, ou escreve."
-            : "A câmara não reconhece gestos. Escreve a pergunta antes de a dizer em voz alta."}</div>`}
+          <div class="aviso-linha plano">Sem gestos gravados. Usa o alfabeto ASL, ou escreve.</div>`}
 
         <div class="camera-wrap pq">
           <video id="cam" autoplay playsinline muted></video>
@@ -1406,6 +1410,12 @@ function abrirPergunta(s) {
             else sequencia.push(s.etiqueta);
             suave.confirmar(s.etiqueta);
             pintar();
+            // Confirmação que não depende de som: a caixa pisca e, onde
+            // houver, o telemóvel vibra. Sem isto o aluno tinha de olhar para
+            // o texto a cada letra para saber se já podia passar à seguinte.
+            const caixa = $(".recolhido", back);
+            if (caixa) { caixa.classList.remove("aceite"); void caixa.offsetWidth; caixa.classList.add("aceite"); }
+            try { navigator.vibrate && navigator.vibrate(35); } catch {}
           }
         },
         onErro: (e) => {
@@ -1418,7 +1428,9 @@ function abrirPergunta(s) {
 
       const ok = await camara.iniciar();
       const h = $("#hint", back);
-      if (ok && h) h.textContent = "Mantém a mão parada até ser aceite.";
+      if (ok && h) h.textContent = modo === "asl"
+        ? "Faz uma letra e mantém a mão parada até ser aceite."
+        : "Mantém a mão parada até ser aceite.";
     }
   }
 
