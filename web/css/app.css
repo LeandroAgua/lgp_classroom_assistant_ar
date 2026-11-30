@@ -902,6 +902,23 @@ body:has(.sess-actions) #devChip{
 .explica-corpo code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12.5px}
 @media (prefers-reduced-motion: reduce){ .explica summary::after{transition:none} }
 
+/* Transcrição no resumo: a legenda da aula, com o mesmo tamanho de letra que
+   o aluno escolheu para a aula e as mesmas marcas de incerteza. */
+.transcricao summary{
+  display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;
+  cursor:pointer; list-style:none;
+}
+.transcricao summary::-webkit-details-marker{display:none}
+.transcricao summary::after{content:"⌄"; margin-left:auto; opacity:.7; font-weight:700; transition:transform .18s}
+.transcricao[open] summary::after{transform:rotate(180deg)}
+.transcricao-nota{margin:12px 0 0}
+.legenda-texto{
+  display:flex; flex-direction:column; gap:12px; margin-top:12px;
+  font-size:var(--legenda-tam,19px); line-height:1.6;
+}
+.transcricao .termo{cursor:default}
+@media (prefers-reduced-motion: reduce){ .transcricao summary::after{transition:none} }
+
 /* ───────────────── ajustes da legenda ───────────────── */
 .field-titulo{font-size:13px; font-weight:650; color:var(--ink-2)}
 .segmentos{

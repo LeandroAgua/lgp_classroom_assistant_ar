@@ -921,6 +921,21 @@ function obterMotor(sid, simular) {
   return m;
 }
 
+/** Uma linha da legenda, igual na aula e na transcrição do resumo.
+ *  Duas incertezas diferentes, e só esta pertence à legenda: a confiança com
+ *  que o reconhecedor ouviu este segmento. É o que diz ao aluno onde não deve
+ *  confiar no que está a ler. */
+function htmlLinhaLegenda(l, lim, indice) {
+  const incerta = typeof l.confianca === "number" && l.confianca < lim;
+  return `
+      <div class="linha${incerta ? " incerta" : ""}"${incerta
+        ? ` title="O reconhecimento ouviu esta frase com ${Math.round(l.confianca * 100)}% de confiança."` : ""}>
+        <span class="t">${horas(l.t)}</span>
+        <span class="txt">${marcar(l.texto, indice, { selo: false })}${
+          incerta ? `<i class="marca-incerta" aria-label="frase mal ouvida">${Math.round(l.confianca * 100)}%</i>` : ""}</span>
+      </div>`;
+}
+
 /* ───────────────── E04 · sessão ───────────────── */
 
 function ecraSessao(sid) {
@@ -989,20 +1004,8 @@ function ecraSessao(sid) {
   };
 
   function pintar({ seguir = noFim() } = {}) {
-    /* Duas incertezas diferentes, e só esta pertence à legenda: a confiança
-       com que o reconhecedor ouviu este segmento. É o que diz ao aluno onde
-       não deve confiar no que está a ler. */
     const lim = limiar();
-    elLegenda.innerHTML = s.linhas.map(l => {
-      const incerta = typeof l.confianca === "number" && l.confianca < lim;
-      return `
-      <div class="linha${incerta ? " incerta" : ""}"${incerta
-        ? ` title="O reconhecimento ouviu esta frase com ${Math.round(l.confianca * 100)}% de confiança."` : ""}>
-        <span class="t">${horas(l.t)}</span>
-        <span class="txt">${marcar(l.texto, indice, { selo: false })}${
-          incerta ? `<i class="marca-incerta" aria-label="frase mal ouvida">${Math.round(l.confianca * 100)}%</i>` : ""}</span>
-      </div>`;
-    }).join("");
+    elLegenda.innerHTML = s.linhas.map(l => htmlLinhaLegenda(l, lim, indice)).join("");
     if (seguir) irParaFim(); else btnNovas.hidden = false;
   }
   pintar({ seguir: true });
@@ -1543,6 +1546,8 @@ async function ecraResumo(sid) {
         `<span class="chip${s.consultas.includes(t.termo) ? "" : " plain"}">${escapar(t.termo)}</span>`).join("")}</div>
       <div class="muted small" style="margin-top:10px">a amarelo, os termos que consultaste durante a aula</div></div>` : ""}
 
+    ${htmlTranscricao(s, a)}
+
     <div class="row" style="gap:10px">
       <a class="btn sec" href="#/revisao/${s.id}">Ficha de revisão</a>
       <button class="btn sec" id="btnExportar">Exportar</button>
@@ -1551,6 +1556,29 @@ async function ecraResumo(sid) {
     <div class="notice info">Não foi guardado áudio nem vídeo desta aula.</div>`;
 
   $("#btnExportar").onclick = () => exportar(s, a);
+}
+
+/** A legenda completa da aula, para reler dentro da app sem ter de exportar.
+ *  Recolhida por omissão: numa aula de 90 minutos são centenas de frases, e
+ *  quem abre o resumo quer primeiro os pontos principais. As frases ouvidas
+ *  com pouca confiança ficam marcadas como na aula. */
+function htmlTranscricao(s, a) {
+  const linhas = s.linhas || [];
+  const lim = limiar();
+  const incertas = linhas.filter(l => typeof l.confianca === "number" && l.confianca < lim).length;
+  const indice = indexar(a?.glossario?.termos || []);
+  return `
+    <details class="card transcricao">
+      <summary>
+        <b>Transcrição</b>
+        <span class="muted small">${linhas.length} ${linhas.length === 1 ? "frase" : "frases"}${
+          incertas ? ` · ${incertas} mal ${incertas === 1 ? "ouvida" : "ouvidas"}` : ""}</span>
+      </summary>
+      ${linhas.length ? `
+        ${incertas ? `<p class="muted small transcricao-nota">Sublinhado a tracejado, com a percentagem: frase que o reconhecimento ouviu com menos de ${Math.round(lim * 100)}% de confiança. Pode ter sido mal ouvida.</p>` : ""}
+        <div class="legenda-texto">${linhas.map(l => htmlLinhaLegenda(l, lim, indice)).join("")}</div>`
+      : `<p class="muted" style="margin-top:10px">Não ficou nenhuma frase registada nesta aula.</p>`}
+    </details>`;
 }
 
 /** Exportar leva o resumo, a ficha e a transcrição completa — é aqui que o
