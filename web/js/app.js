@@ -881,8 +881,12 @@ function obterMotor(sid, simular) {
     m.ui && m.ui.novaLinha();
   };
 
+  const sessaoMotor = store.sessao(sid);
+  const aulaMotor = sessaoMotor && store.aula(sessaoMotor.aulaId);
   m.asr = criarASR({
     lingua: "pt-PT",
+    // RF05b: no Android 13+ estes termos vão para o próprio reconhecedor.
+    vocabulario: (aulaMotor?.glossario?.termos || []).map(t => t.termo).filter(Boolean),
     onParcial: (t) => m.ui && m.ui.parcial(t),
     onFinal: ({ texto, confianca }) => { m.ui && m.ui.parcial(null); m.acrescentar(texto, confianca); },
     onEstado: (e) => { m.estado = e; if (e === "a-ouvir") m.erro = null; m.ui && m.ui.estado(e); },

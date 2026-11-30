@@ -2,12 +2,14 @@ package pt.isec.contexto
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -23,9 +25,14 @@ import org.json.JSONObject
  * por isso reinicia-se com recuo progressivo enquanto o utilizador não mandar
  * parar.
  *
- * Nota honesta: este reconhecedor também não aceita vocabulário
- * personalizado. O glossário continua a entrar na correspondência tolerante
- * do lado web. Injetar o glossário no reconhecedor exige um serviço próprio.
+ * Glossário no reconhecedor (RF05b): a partir do Android 13 (API 33) o
+ * pedido aceita `EXTRA_BIASING_STRINGS`, uma lista de palavras para as quais
+ * o reconhecedor deve inclinar os resultados. Passamos-lhe os termos do
+ * glossário da aula. Nota honesta: a documentação não diz com que força a
+ * lista é aplicada, e cada reconhecedor instalado pode ignorá-la. Só a
+ * comparação com e sem glossário sobre o mesmo áudio (OBJ01) diz se ajuda.
+ * Em versões anteriores, e no browser, o glossário só entra depois, na
+ * correspondência tolerante do lado web.
  */
 class SpeechBridge(private val activity: Activity, private val webView: WebView) {
 
@@ -34,9 +41,29 @@ class SpeechBridge(private val activity: Activity, private val webView: WebView)
     private var pedidoDeParagem = false
     private var reinicios = 0
     private var lingua = "pt-PT"
+    @Volatile private var vocabulario: ArrayList<String> = arrayListOf()
 
     @JavascriptInterface
     fun disponivel(): Boolean = SpeechRecognizer.isRecognitionAvailable(activity)
+
+    /** Termos do glossário da aula, em JSON (lista de texto). Devolve se o
+     *  Android em uso consegue passá-los ao reconhecedor (API 33 ou superior). */
+    @JavascriptInterface
+    fun definirVocabulario(json: String): Boolean {
+        val lista = arrayListOf<String>()
+        try {
+            val a = JSONArray(json)
+            for (k in 0 until a.length()) {
+                val t = a.optString(k).trim()
+                if (t.isNotEmpty() && t !in lista) lista.add(t)
+                if (lista.size >= MAX_TERMOS) break
+            }
+        } catch (_: Exception) {}
+        vocabulario = lista
+        return biasingSuportado()
+    }
+
+    private fun biasingSuportado() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     @JavascriptInterface
     fun iniciar(lang: String) {
@@ -82,6 +109,10 @@ class SpeechBridge(private val activity: Activity, private val webView: WebView)
             // Mantém a escuta aberta durante as pausas naturais do discurso.
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+            // RF05b: inclina o reconhecimento para os termos do glossário.
+            if (biasingSuportado() && vocabulario.isNotEmpty()) {
+                putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(vocabulario))
+            }
         }
         try {
             recognizer?.startListening(i)
@@ -159,5 +190,11 @@ class SpeechBridge(private val activity: Activity, private val webView: WebView)
         val js = "window.__contextoSpeech && window.__contextoSpeech(" +
                 JSONObject.quote(tipo) + "," + dados.toString() + ");"
         webView.post { webView.evaluateJavascript(js, null) }
+    }
+
+    private companion object {
+        /** Limite prudente: listas muito longas diluem o efeito e o limite
+         *  real de cada reconhecedor não está documentado. */
+        const val MAX_TERMOS = 100
     }
 }

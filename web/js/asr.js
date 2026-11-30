@@ -1,12 +1,14 @@
 /* asr.js — legendagem ao vivo através da Web Speech API.
 
-   LIMITAÇÃO IMPORTANTE, assumida de propósito:
-   a Web Speech API não aceita vocabulário personalizado. O produto descrito
-   na Fase II depende de injetar o glossário da aula no reconhecedor
-   (`custom_vocabulary`), e isso exige um serviço do lado do servidor.
-   Aqui o glossário entra depois, na correspondência tolerante a erros de
-   glossary.js: não evita que o reconhecedor erre o termo, mas recupera-o
-   quando o erro é pequeno. É uma aproximação, e está documentada como tal. */
+   GLOSSÁRIO NO RECONHECEDOR (RF05b):
+   - Na app Android (Android 13 ou superior), os termos do glossário vão para
+     o reconhecedor nativo como lista de palavras a favorecer
+     (EXTRA_BIASING_STRINGS) — ver android/SpeechBridge.kt. O reconhecedor
+     pode ignorá-la; só a comparação com e sem glossário (OBJ01) o mostra.
+   - No browser, a Web Speech API não aceita vocabulário personalizado.
+   Em todos os casos o glossário entra também depois, na correspondência
+   tolerante a erros de glossary.js: não evita que o reconhecedor erre o
+   termo, mas recupera-o quando o erro é pequeno. */
 
 const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -23,8 +25,18 @@ const ponte = (() => {
 export const asrDisponivel = !!(ponte || Reconhecedor);
 export const asrNativo = !!ponte;
 
-function criarASRNativo({ lingua, onParcial, onFinal, onErro, onEstado }) {
+function criarASRNativo({ lingua, vocabulario, onParcial, onFinal, onErro, onEstado }) {
   let ativo = false;
+  // Pontes antigas não têm definirVocabulario: nesse caso fica só a
+  // correspondência tolerante, como no browser. Chama-se sempre, mesmo com a
+  // lista vazia, para não ficar o glossário da aula anterior na ponte.
+  let glossarioNoReconhecedor = false;
+  try {
+    if (typeof ponte.definirVocabulario === "function") {
+      const suportado = !!ponte.definirVocabulario(JSON.stringify(vocabulario));
+      glossarioNoReconhecedor = suportado && vocabulario.length > 0;
+    }
+  } catch { glossarioNoReconhecedor = false; }
   window.__contextoSpeech = (tipo, d) => {
     if (tipo === "parcial") onParcial && onParcial(d.texto);
     else if (tipo === "final") onFinal && onFinal({ texto: d.texto, confianca: d.confianca });
@@ -32,15 +44,15 @@ function criarASRNativo({ lingua, onParcial, onFinal, onErro, onEstado }) {
     else if (tipo === "erro") onErro && onErro(new Error(d.erro));
   };
   return {
-    disponivel: true, nativo: true,
+    disponivel: true, nativo: true, glossarioNoReconhecedor,
     iniciar() { try { ponte.iniciar(lingua); } catch (e) { onErro && onErro(e); } },
     parar() { try { ponte.parar(); } catch {} },
     ativo: () => ativo
   };
 }
 
-export function criarASR({ lingua = "pt-PT", onParcial, onFinal, onErro, onEstado } = {}) {
-  if (ponte) return criarASRNativo({ lingua, onParcial, onFinal, onErro, onEstado });
+export function criarASR({ lingua = "pt-PT", vocabulario = [], onParcial, onFinal, onErro, onEstado } = {}) {
+  if (ponte) return criarASRNativo({ lingua, vocabulario, onParcial, onFinal, onErro, onEstado });
 
   if (!Reconhecedor) {
     return {
@@ -109,7 +121,7 @@ export function criarASR({ lingua = "pt-PT", onParcial, onFinal, onErro, onEstad
   }
 
   return {
-    disponivel: true,
+    disponivel: true, glossarioNoReconhecedor: false,
     iniciar() {
       paradoPeloUtilizador = false;
       if (!rec) rec = construir();
