@@ -1647,19 +1647,81 @@ function ecraHistorico() {
   topo({ kicker: "Sessões anteriores", titulo: "Histórico" });
 
   const ss = store.sessoes().filter(s => s.fim);
+  if (!ss.length) {
+    render(`
+      <div class="screen">
+        <div class="empty"><div class="big">${ICONE.historico}</div>
+          <p>Ainda não terminaste nenhuma sessão.<br>Quando terminares uma aula, o resumo e a transcrição ficam aqui.</p></div>
+      </div>`);
+    return;
+  }
+
+  const totalMin = ss.reduce((t, s) => t + (s.fim - s.inicio), 0);
+  const grupos = agruparPorData(ss);
   render(`
     <div class="screen">
-      ${ss.length ? ss.map(s => {
-        const a = store.aula(s.aulaId);
-        return `<button class="card tappable" data-sessao="${s.id}">
-          <div class="muted small">${dataCurta(s.inicio)} · ${duracao(s.fim - s.inicio)}</div>
-          <div class="aula-titulo" style="margin:4px 0 4px">${escapar(a?.uc || "Sessão")}</div>
-          <div class="muted small">${escapar((s.resumo?.pontos?.[0]?.texto || a?.titulo || "").slice(0, 90))}</div>
-        </button>`;
-      }).join("") : `<div class="empty"><div class="big">${ICONE.historico}</div><p>Ainda não terminaste nenhuma sessão.</p></div>`}
+      <div class="hist-totais">
+        <div><b>${ss.length}</b><span>${ss.length === 1 ? "aula assistida" : "aulas assistidas"}</span></div>
+        <div><b>${duracao(totalMin)}</b><span>de legenda</span></div>
+        <div><b>${ss.reduce((t, s) => t + (s.perguntas?.length || 0), 0)}</b><span>perguntas feitas</span></div>
+      </div>
+      ${grupos.map(g => `
+        <section class="hist-grupo" aria-label="${g.nome}">
+          <h3 class="hist-grupo-titulo">${g.nome}</h3>
+          ${g.sessoes.map(cartaoSessao).join("")}
+        </section>`).join("")}
     </div>`);
 
   $$("[data-sessao]").forEach(b => b.onclick = () => location.hash = `#/resumo/${b.dataset.sessao}`);
+}
+
+/** Hoje, Ontem, Últimos 7 dias e Mais antigas — conta por dias de calendário,
+ *  não por blocos de 24 horas, para uma aula de ontem à noite não ser «hoje». */
+function agruparPorData(ss) {
+  const meiaNoite = new Date(); meiaNoite.setHours(0, 0, 0, 0);
+  const dias = ts => Math.floor((meiaNoite - new Date(ts).setHours(0, 0, 0, 0)) / 86400000);
+  const nomes = ["Hoje", "Ontem", "Últimos 7 dias", "Mais antigas"];
+  const grupos = nomes.map(nome => ({ nome, sessoes: [] }));
+  ss.forEach(s => {
+    const d = dias(s.inicio);
+    grupos[d <= 0 ? 0 : d === 1 ? 1 : d < 7 ? 2 : 3].sessoes.push(s);
+  });
+  return grupos.filter(g => g.sessoes.length);
+}
+
+function cartaoSessao(s) {
+  const a = store.aula(s.aulaId);
+  const data = new Date(s.inicio);
+  const lim = limiar();
+  const n = s.linhas?.length || 0;
+  const mal = (s.linhas || []).filter(l => typeof l.confianca === "number" && l.confianca < lim).length;
+  const consultas = s.consultas?.length || 0;
+  const perguntas = s.perguntas?.length || 0;
+  const ponto = s.resumo?.pontos?.[0]?.texto;
+  const plural = (k, um, varios) => `${k} ${k === 1 ? um : varios}`;
+  return `
+    <button class="card tappable hist-cartao" data-sessao="${s.id}"
+            aria-label="${escapar(a?.titulo || "Sessão")}, ${data.toLocaleDateString("pt-PT", { day: "numeric", month: "long" })}">
+      <span class="hist-data" aria-hidden="true">
+        <b>${data.getDate()}</b>
+        <span>${data.toLocaleDateString("pt-PT", { month: "short" }).replace(".", "")}</span>
+      </span>
+      <span class="hist-corpo">
+        <span class="aula-uc">${escapar(a?.uc || "Aula removida")}${a?.numero ? ` · Aula ${a.numero}` : ""}</span>
+        <span class="hist-titulo">${escapar(a?.titulo || "Sessão")}</span>
+        <span class="hist-meta">${horas(s.inicio)} · ${duracao(s.fim - s.inicio)}</span>
+        ${ponto
+          ? `<span class="hist-resumo">${escapar(ponto)}</span>`
+          : `<span class="hist-resumo pendente">Resumo ainda por gerar — abre para o criar.</span>`}
+        <span class="hist-stats">
+          <span class="badge info">${plural(n, "frase", "frases")}</span>
+          ${mal ? `<span class="badge warn" title="Frases ouvidas com pouca confiança">${plural(mal, "mal ouvida", "mal ouvidas")}</span>` : ""}
+          ${consultas ? `<span class="badge info">${plural(consultas, "termo consultado", "termos consultados")}</span>` : ""}
+          ${perguntas ? `<span class="badge info">${plural(perguntas, "pergunta", "perguntas")}</span>` : ""}
+        </span>
+      </span>
+      <span class="hist-seta" aria-hidden="true">›</span>
+    </button>`;
 }
 
 /* ───────────────── recolha de gestos ───────────────── */

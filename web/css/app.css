@@ -201,6 +201,49 @@ button{font:inherit}
 }
 .aula-meta span:not(:last-child)::after{content:"·"; margin-left:8px; opacity:.6}
 
+/* ───────── histórico ───────── */
+.hist-totais{
+  display:grid; grid-template-columns:repeat(3, 1fr); gap:10px;
+}
+.hist-totais > div{
+  background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+  padding:12px 14px; display:flex; flex-direction:column; gap:2px; min-width:0;
+}
+.hist-totais b{font-family:var(--font-display); font-size:20px; font-weight:700; color:var(--ink); letter-spacing:-.01em}
+.hist-totais span{color:var(--mute); font-size:12.5px}
+.hist-grupo{display:flex; flex-direction:column; gap:10px}
+.hist-grupo-titulo{
+  font-size:11.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;
+  color:var(--mute); margin:8px 0 0;
+}
+.card.tappable.hist-cartao{display:grid; grid-template-columns:auto 1fr auto; gap:14px; align-items:start; padding:16px 16px 16px 18px}
+.hist-data{
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  width:50px; height:56px; border-radius:12px;
+  background:var(--navy-50); border:1px solid var(--navy-100); color:var(--navy);
+}
+.hist-data b{font-family:var(--font-display); font-size:21px; line-height:1; font-weight:750}
+.hist-data span{font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; margin-top:3px}
+.hist-corpo{display:flex; flex-direction:column; gap:3px; min-width:0}
+.hist-titulo{font-family:var(--font-display); font-size:17px; font-weight:650; letter-spacing:-.01em; line-height:1.3}
+.hist-meta{color:var(--mute); font-size:13px}
+.hist-resumo{
+  color:var(--ink-2); font-size:14px; line-height:1.5; margin-top:4px;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.hist-resumo.pendente{color:var(--mute); font-style:italic}
+.hist-stats{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px}
+.hist-stats .badge{padding:3px 9px; font-size:12px}
+.hist-seta{color:var(--mute); font-size:26px; line-height:1; align-self:center}
+@media (max-width:420px){
+  .card.tappable.hist-cartao{gap:12px; padding:14px 12px 14px 16px}
+  .hist-data{width:44px; height:50px}
+  .hist-totais{gap:8px}
+  .hist-totais > div{padding:10px}
+  .hist-totais b{font-size:17px}
+  .hist-seta{display:none}
+}
+
 .badge{
   display:inline-flex; align-items:center; gap:6px;
   padding:5px 11px; border-radius:999px;
