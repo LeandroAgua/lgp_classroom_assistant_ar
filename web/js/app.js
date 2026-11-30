@@ -1510,7 +1510,7 @@ async function ecraResumo(sid) {
   render(`
     <div class="screen">
       <div class="muted small">${dataCurta(s.inicio)} · ${duracao((s.fim || Date.now()) - s.inicio)}</div>
-      <div id="vista"></div>
+      <div id="vista" class="stack" style="gap:14px"></div>
     </div>`);
 
   if (!s.resumo) {
