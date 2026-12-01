@@ -1621,14 +1621,57 @@ function exportar(s, a) {
   s.linhas.forEach(l => L.push(`[${horas(l.t)}] ${l.texto}`));
   L.push("", "_Não foi guardado áudio nem vídeo desta aula._");
 
-  const blob = new Blob([L.join("\n")], { type: "text/markdown;charset=utf-8" });
+  const conteudo = L.join("\n");
+  const base = `${a?.uc || "aula"}-aula${a?.numero || ""}`
+    .normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "aula";
+  guardarFicheiro(`${base}.md`, conteudo);
+}
+
+/* Três caminhos, do mais fiável para o menos:
+   1. Na app Android: o WebView ignora downloads de blobs, por isso o botão
+      não fazia nada. A app abre o «Guardar como» do Android (ExportarBridge).
+   2. No telemóvel, no browser: a folha de partilha do sistema — guardar em
+      Ficheiros, no Drive, enviar por e-mail.
+   3. No resto: download normal. */
+function guardarFicheiro(nome, conteudo) {
+  const ponte = window.ContextoExportar;
+  if (ponte) {
+    window.__contextoExportar = (estado) => {
+      if (estado === "ok") toast("Ficheiro guardado.");
+      else if (estado === "erro") toast("Não foi possível guardar o ficheiro.");
+    };
+    try { ponte.guardar(nome, conteudo); return; } catch { /* segue para os outros caminhos */ }
+  }
+
+  const movel = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (movel && navigator.share && navigator.canShare) {
+    // O Chrome só partilha ficheiros de tipos conhecidos; .md nem sempre é.
+    const opcoes = [new File([conteudo], nome, { type: "text/markdown" }),
+                    new File([conteudo], nome.replace(/\.md$/, ".txt"), { type: "text/plain" })];
+    const f = opcoes.find(x => { try { return navigator.canShare({ files: [x] }); } catch { return false; } });
+    if (f) {
+      navigator.share({ files: [f], title: nome })
+        .then(() => toast("Ficheiro partilhado."))
+        .catch(e => { if (e && e.name !== "AbortError") descarregar(nome, conteudo); });
+      return;
+    }
+  }
+  descarregar(nome, conteudo);
+}
+
+function descarregar(nome, conteudo) {
+  const blob = new Blob([conteudo], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const el = document.createElement("a");
   el.href = url;
-  el.download = `${(a?.uc || "aula").toLowerCase().replace(/\s+/g, "-")}-aula${a?.numero || ""}.md`;
+  el.download = nome;
+  el.style.display = "none";
+  document.body.appendChild(el);          // alguns browsers móveis ignoram o clique fora do documento
   el.click();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-  toast("Exportado.");
+  el.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  toast("Ficheiro descarregado — vê a pasta de Transferências.");
 }
 
 /* ───────────────── ficha de revisão ───────────────── */

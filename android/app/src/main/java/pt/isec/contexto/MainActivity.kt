@@ -38,6 +38,24 @@ class MainActivity : AppCompatActivity() {
     private var permissaoWebPendente: PermissionRequest? = null
     private lateinit var ponte: SpeechBridge
     private lateinit var fala: FalaBridge
+    private lateinit var exportar: ExportarBridge
+    private var conteudoPorGravar: String? = null
+
+    /** «Guardar como» do Android, para o ficheiro exportado da sessão. */
+    private val criarDocumento =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+            val conteudo = conteudoPorGravar
+            conteudoPorGravar = null
+            if (uri == null || conteudo == null) { exportar.resultado("cancelado"); return@registerForActivityResult }
+            try {
+                contentResolver.openOutputStream(uri)?.use { it.write(conteudo.toByteArray(Charsets.UTF_8)) }
+                    ?: throw IllegalStateException("sem fluxo de escrita")
+                exportar.resultado("ok")
+            } catch (e: Exception) {
+                android.util.Log.e("ConTexto", "exportar falhou", e)
+                exportar.resultado("erro")
+            }
+        }
 
     private val escolherFicheiro =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -170,6 +188,11 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(ponte, "ContextoSpeech")
         fala = FalaBridge(this, webView)
         webView.addJavascriptInterface(fala, "ContextoFala")
+        exportar = ExportarBridge(webView) { nome, conteudo ->
+            conteudoPorGravar = conteudo
+            try { criarDocumento.launch(nome) } catch (_: Exception) { conteudoPorGravar = null; exportar.resultado("erro") }
+        }
+        webView.addJavascriptInterface(exportar, "ContextoExportar")
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
