@@ -6,7 +6,7 @@
 import { store } from "./store.js";
 import { SEED, GUIAO_SIMULACAO } from "./seed.js";
 import { indexar, marcar, escapar } from "./glossary.js";
-import { criarASR, asrDisponivel, verificarMicrofone, verificarRede } from "./asr.js";
+import { criarASR, asrDisponivel, asrNativo, verificarMicrofone, verificarRede } from "./asr.js";
 import { falar, parar as pararFala, ttsDisponivel } from "./tts.js";
 import * as IA from "./ai.js";
 import { criarCamara } from "./camera.js";
@@ -1075,6 +1075,12 @@ function ecraSessao(sid) {
   async function medirMicrofone() {
     const cx = $("#nivelMic"), barra = $("#nivelBarra"), txt = $("#nivelTxt");
     if (!cx || !navigator.mediaDevices?.getUserMedia) return;
+    /* No telemóvel não se mede. O medidor abre uma segunda captura do
+       microfone ao lado do reconhecedor, e o Android só dá o microfone a um
+       deles: o medidor ficava sem som e a app dizia «sem microfone» com o
+       microfone a funcionar e a legenda a correr. Aí o estado do próprio
+       reconhecedor chega para saber se está a ouvir. */
+    if (asrNativo || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
     cx.hidden = false;
     let ctx, fonte, stream;
     try {
@@ -1106,9 +1112,12 @@ function ecraSessao(sid) {
         stream.getTracks().forEach(t => t.stop());
         pararNivel = null;
       };
-    } catch (e) {
+    } catch {
+      /* Se o medidor não consegue o microfone, isso não quer dizer que o
+         reconhecedor também não o tenha — pode ser só porque o reconhecedor
+         já o está a usar. Esconde-se o medidor; os erros a sério chegam pelo
+         próprio reconhecedor. */
       cx.hidden = true;
-      mostrarErroAsr(e.name === "NotAllowedError" ? "not-allowed" : "audio-capture");
     }
   }
 
@@ -1235,12 +1244,11 @@ async function abrirTermo(termo, s, a) {
 function abrirPergunta(s) {
   const back = document.createElement("div");
   back.className = "sheet-back pergunta";
-  // Em ecrã largo isto deixa de ser modal: fica ancorado à direita e a aula
-  // continua a legendar à esquerda. Tapar a aula para perguntar sobre a aula
-  // era exatamente o problema a evitar.
+  // Telemóvel: ocupa o ecrã todo, para a câmara mostrar a pessoa inteira.
+  // Ecrã largo: fica ancorado à direita e a aula continua a legendar à
+  // esquerda — tapar a aula para perguntar sobre a aula era o problema a evitar.
   back.innerHTML = `
-    <div class="sheet alta" role="dialog" aria-label="Fazer uma pergunta">
-      <div class="sheet-grip"></div>
+    <div class="sheet alta" role="dialog" aria-modal="true" aria-label="Fazer uma pergunta">
       <div id="passo"></div>
     </div>`;
   document.body.appendChild(back);
@@ -1248,48 +1256,56 @@ function abrirPergunta(s) {
 
   const passo = $("#passo", back);
   let camara = null;
+  let texto = "";        // o que vai ser dito: escrito, soletrado, ou as duas coisas
 
   const fechar = () => {
     if (camara) camara.parar();
+    pararFala();
+    retomarLegenda();
     back.remove();
     document.body.classList.remove("com-pergunta");
   };
   back.onclick = e => { if (e.target === back) fechar(); };
-  /* E06 — enquadramento e reconhecimento.
 
-     Dois modos, e a diferença entre eles é dita ao utilizador:
-       · gestos gravados — k-NN sobre as amostras dele (lgp.js)
+  /* A legenda e a voz não podem usar o áudio ao mesmo tempo. No Android o
+     reconhecedor fica com o microfone e a fala sai muda, ou nem sai; e onde
+     sai, a legenda ouvia a própria pergunta e escrevia-a como se fosse o
+     professor. Por isso a legenda pára só enquanto a pergunta é dita, e
+     retoma logo a seguir. */
+  let legendaParada = false;
+  function pararLegenda() {
+    const m = motorAtivo();
+    if (m && !m.simular && !m.emPausa && m.iniciado) { try { m.asr.parar(); } catch {} legendaParada = true; }
+  }
+  function retomarLegenda() {
+    if (!legendaParada) return;
+    legendaParada = false;
+    const m = motorAtivo();
+    if (m && !m.emPausa) { try { m.asr.iniciar(); } catch {} }
+  }
+
+  /* E06 — câmara e texto no mesmo ecrã.
+
+     A pergunta é um campo de texto simples. O que a câmara reconhece entra
+     nesse campo, letra a letra, e o aluno corrige à mão o que quiser — antes
+     havia uma faixa à parte com botões de espaço, apagar e limpar, que só
+     mexiam no que a câmara tinha lido e confundiam: o próprio campo de texto
+     já faz isso tudo.
+
+     Dois modos de câmara, e a diferença é dita ao utilizador:
        · alfabeto ASL    — modelo pré-treinado, PROVISÓRIO e NÃO é LGP (asl.js)
-
-     O alfabeto ASL está disponível a todos, e é o modo por omissão de quem
-     não gravou gestos: sem ele, a câmara de um aluno novo não reconhecia
-     nada e o ecrã só servia para mandar escrever. Não é LGP — e o ecrã di-lo
-     sempre —, mas soletrar em ASL é melhor do que não poder soletrar.
-
-     Em qualquer dos casos a pergunta é sempre escrita e confirmada antes de
-     ser dita em voz alta (RF22). */
+       · gestos gravados — k-NN sobre as amostras dele (lgp.js)
+     Em qualquer caso, a pergunta é confirmada antes de ser dita (RN06). */
   function passoCamara() {
     const st = LGP.estatisticas();
     const temGestos = st.classes > 0;
-    // Quem gravou gestos começa neles; os outros começam no alfabeto ASL,
-    // que funciona sem gravar nada.
     let modo = temGestos ? "gestos" : "asl";
-    let sequencia = [];
-    let soletrado = "";
 
     desenhar();
 
-    function textoRecolhido() {
-      if (modo === "asl") return soletrado;
-      /* Etiquetas de uma letra são soletração, e soletrar junta-se sem
-         espaços: com o alfabeto gravado, "O L A" não é uma palavra. Com
-         etiquetas de palavra — SIM, OBRIGADO — o espaço é que faz falta. */
-      const soLetras = sequencia.length && sequencia.every(x => x.length === 1);
-      return sequencia.join(soLetras ? "" : " ");
-    }
-
     function trocarModo(m) {
       if (m === modo) return;
+      texto = $("#txtPergunta", back)?.value ?? texto;
       if (camara) camara.parar();
       modo = m;
       desenhar();
@@ -1297,97 +1313,81 @@ function abrirPergunta(s) {
 
     function desenhar() {
       const asl = modo === "asl";
-      // Só há escolha a fazer quando há gestos gravados (ou em modo de teste).
       const tabs = temGestos || modoDev();
 
       passo.innerHTML = `
         <div class="pq-topo">
-          <h3>Perguntar</h3>
-          ${tabs ? `
+          <button class="icon-btn" id="btnFechar" aria-label="Fechar e voltar à aula" title="Voltar à aula">${ICONE.fechar}</button>
+          <h3>Fazer uma pergunta</h3>
+        </div>
+        ${tabs ? `
           <div class="tabs compacto" role="tablist">
             <button role="tab" data-modo="asl" aria-selected="${asl}">Alfabeto ASL</button>
             <button role="tab" data-modo="gestos" aria-selected="${!asl}">Gestos${temGestos ? ` ${st.classes}` : ""}</button>
           </div>` : ""}
-        </div>
-
-        ${asl ? `
-          <details class="aviso-linha">
-            <summary><b>Soletra em ASL</b> — alfabeto americano, não é LGP</summary>
-            Faz uma letra de cada vez e mantém a mão parada até ela aparecer em baixo.
-            Para repetir a mesma letra, baixa a mão e volta a fazê-la. Reconhece 24
-            letras, de A a Y — o J e o Z precisam de movimento e ficam de fora. Não existe modelo público do alfabeto da LGP; quando
-            houver, a cadeia é a mesma.
-          </details>`
-        : temGestos ? `
-          <div class="aviso-linha plano">Reconhece só os ${st.classes} gesto${st.classes > 1 ? "s" : ""} que gravaste.</div>`
-        : `
-          <div class="aviso-linha plano">Sem gestos gravados. Usa o alfabeto ASL, ou escreve.</div>`}
 
         <div class="camera-wrap pq">
           <video id="cam" autoplay playsinline muted></video>
           <canvas id="pontos"></canvas>
           <div class="gesto-chip" id="chip" hidden>—</div>
           <div class="camera-hint curta" id="hint">A pedir acesso à câmara…</div>
-          <div class="recolhido">
-            <div class="grow" id="glosas"></div>
-            ${asl ? `<button class="mini" id="btnEspaco" title="Espaço">␣</button>
-                     <button class="mini" id="btnApagar" title="Apagar a última">⌫</button>` : ""}
-            <button class="mini" id="btnLimpar" title="Limpar tudo">✕</button>
-          </div>
+          <div class="pq-modo">${asl
+            ? "Alfabeto americano (ASL) — não é LGP"
+            : `Reconhece só os ${st.classes} gesto${st.classes > 1 ? "s" : ""} que gravaste`}</div>
         </div>
 
-        <div class="pq-acoes">
-          <button class="btn" id="btnEscrever">Continuar e escrever</button>
-          <div class="pq-links">
-            <button class="ligacao" id="btnCancelar">Cancelar</button>
-            ${!temGestos && modoDev() ? `<button class="ligacao" id="btnGravar">Gravar gestos de LGP</button>` : ""}
-            <span class="muted">A imagem não sai do dispositivo</span>
-          </div>
-        </div>`;
+        <form class="pq-escrever" id="frmPergunta" autocomplete="off">
+          <label class="sr-only" for="txtPergunta">Pergunta</label>
+          <input type="text" id="txtPergunta" class="pq-input" enterkeyhint="send"
+                 placeholder="${asl ? "Soletra com a mão ou escreve…" : "Faz um gesto ou escreve…"}"
+                 value="${escapar(texto)}">
+          <button class="btn" id="btnSeguinte" type="submit">Dizer em voz alta</button>
+        </form>
+        <div class="pq-rodape">${asl
+          ? "Uma letra de cada vez, com a mão parada. Para repetir uma letra, baixa a mão e volta a fazê-la. J e Z ficam de fora."
+          : "Mantém a mão parada até o gesto ser aceite."}
+          ${!temGestos && modoDev() ? ` <button class="ligacao" id="btnGravar" type="button">Gravar gestos de LGP</button>` : ""}
+          <span class="muted"> A imagem não sai do dispositivo.</span></div>`;
 
       $$("[data-modo]", back).forEach(b => b.onclick = () => trocarModo(b.dataset.modo));
-      pintar();
+      $("#btnFechar", back).onclick = fechar;
+      $("#btnGravar", back) && ($("#btnGravar", back).onclick = () => { fechar(); location.hash = "#/gestos"; });
+      $("#frmPergunta", back).onsubmit = (e) => {
+        e.preventDefault();
+        texto = $("#txtPergunta", back).value.trim();
+        if (!texto) { toast("Escreve ou soletra a pergunta primeiro."); return; }
+        if (camara) { camara.parar(); camara = null; }
+        passoConfirmar();
+      };
       arrancarCamara();
-
-      $("#btnLimpar", back).onclick = () => { sequencia = []; soletrado = ""; pintar(); };
-      if (asl) {
-        $("#btnEspaco", back).onclick = () => { soletrado += " "; pintar(); };
-        $("#btnApagar", back).onclick = () => { soletrado = soletrado.slice(0, -1); pintar(); };
-      }
-      $("#btnGravar", back) && ($("#btnGravar", back).onclick = () => { if (camara) camara.parar(); fechar(); location.hash = "#/gestos"; });
-      $("#btnEscrever", back).onclick = () => { if (camara) camara.parar(); passoEscrever(textoRecolhido(), modo); };
-      $("#btnCancelar", back).onclick = fechar;
     }
 
-    function pintar() {
-      const el = $("#glosas", back);
+    /* Junta ao campo o que a câmara aceitou. Letras soletradas juntam-se sem
+       espaço; gestos com nome de palavra (SIM, OBRIGADO) levam espaço. */
+    function acrescentar(etiqueta) {
+      const el = $("#txtPergunta", back);
       if (!el) return;
-      if (modo === "asl") {
-        el.innerHTML = soletrado
-          ? escapar(soletrado)
-          : `<span class="muted">Faz uma letra e mantém a mão parada</span>`;
-      } else {
-        el.innerHTML = sequencia.length
-          ? sequencia.map(g => `<span class="glosa">${escapar(g)}</span>`).join("")
-          : `<span class="muted">Faz um gesto e mantém a mão parada</span>`;
-      }
-      // Mantém a vista no fim à medida que a palavra cresce — mas só quando há
-      // mesmo conteúdo, senão o texto de ajuda aparece cortado ao início.
-      const temConteudo = modo === "asl" ? !!soletrado : sequencia.length > 0;
-      if (temConteudo) el.scrollLeft = el.scrollWidth;
+      const atual = el.value;
+      const letra = etiqueta.length === 1;
+      const sep = !atual || atual.endsWith(" ") || letra ? "" : " ";
+      el.value = atual + sep + (letra ? etiqueta.toLowerCase() : etiqueta);
+      texto = el.value;
+      el.scrollLeft = el.scrollWidth;
+      // Confirmação que não depende de som: o campo pisca e o telemóvel vibra.
+      el.classList.remove("aceite"); void el.offsetWidth; el.classList.add("aceite");
+      try { navigator.vibrate && navigator.vibrate(35); } catch {}
     }
 
     async function arrancarCamara() {
-      // Suavizador: só aceita quando dez frames seguidos concordam. Serve de
-      // confirmação e, de caminho, de segmentação — enquanto a mão se move
-      // entre gestos a janela fica dividida e nada é emitido.
+      // Só aceita quando dez frames seguidos concordam: confirma o gesto e,
+      // enquanto a mão se move entre letras, não emite nada.
       const suave = LGP.criarSuavizador({ janela: 10, limiar: 0.6 });
 
       if (modo === "asl") {
         const c = await IAASL.carregarModeloASL();
         if (!c.ok) {
           const h = $("#hint", back);
-          if (h) h.textContent = "Não foi possível carregar o modelo do alfabeto: " + c.erro;
+          if (h) h.textContent = "Não foi possível carregar o alfabeto. Podes escrever a pergunta.";
           return;
         }
       }
@@ -1405,92 +1405,111 @@ function abrirPergunta(s) {
             : r.previsao;
 
           const arriscada = previsao && previsao.arriscada;
-          const s = suave.empurrar(arriscada ? null : previsao);
+          const sv = suave.empurrar(arriscada ? null : previsao);
           chip.hidden = false;
-          chip.textContent = s.etiqueta
-            ? `${s.etiqueta} · ${Math.round(s.confianca * 100)}%`
+          chip.textContent = sv.etiqueta
+            ? `${sv.etiqueta} · ${Math.round(sv.confianca * 100)}%`
             : arriscada ? `${previsao.etiqueta}? · ${Math.round(previsao.confianca * 100)}%`
             : "mão detetada";
 
-          if (s.pronto && s.novo) {
-            if (modo === "asl") soletrado += s.etiqueta;
-            else sequencia.push(s.etiqueta);
-            suave.confirmar(s.etiqueta);
-            pintar();
-            // Confirmação que não depende de som: a caixa pisca e, onde
-            // houver, o telemóvel vibra. Sem isto o aluno tinha de olhar para
-            // o texto a cada letra para saber se já podia passar à seguinte.
-            const caixa = $(".recolhido", back);
-            if (caixa) { caixa.classList.remove("aceite"); void caixa.offsetWidth; caixa.classList.add("aceite"); }
-            try { navigator.vibrate && navigator.vibrate(35); } catch {}
+          if (sv.pronto && sv.novo) {
+            suave.confirmar(sv.etiqueta);
+            acrescentar(sv.etiqueta);
           }
         },
         onErro: (e) => {
           const h = $("#hint", back);
           if (h) h.textContent = e.message === "camara-recusada"
             ? "A câmara foi recusada. Podes escrever a pergunta."
-            : "Não foi possível abrir a câmara. Escreve a pergunta.";
+            : "Não foi possível abrir a câmara. Podes escrever a pergunta.";
         }
       });
 
       const ok = await camara.iniciar();
       const h = $("#hint", back);
       if (ok && h) h.textContent = modo === "asl"
-        ? "Faz uma letra e mantém a mão parada até ser aceite."
-        : "Mantém a mão parada até ser aceite.";
+        ? "Faz uma letra e mantém a mão parada"
+        : "Faz um gesto e mantém a mão parada";
     }
   }
 
-
-  /* E07 — confirmar e dizer */
-  function passoEscrever(recolhido = "", modo = "gestos") {
+  /* E07 — confirmar (RN06) e dizer */
+  function passoConfirmar() {
     const vol = store.config().volume ?? 1;
-    const temRecolha = !!(recolhido || "").trim();
     passo.innerHTML = `
-      <h3>Escrever a pergunta</h3>
-      ${temRecolha ? `
-        <div style="margin-top:10px">
-          <div class="small muted" style="margin-bottom:6px">${modo === "asl" ? "letras soletradas (ASL)" : "gestos reconhecidos"}</div>
-          <div class="glosas"><span style="font-size:19px;font-weight:600;letter-spacing:.06em">${escapar(recolhido)}</span></div>
-          <div class="muted small" style="margin-top:8px">É uma pista, não uma tradução. Escreve a pergunta em português.</div>
-        </div>` : ""}
-      <textarea id="txtPergunta" class="pergunta-box" style="margin-top:12px" placeholder="Escreve aqui a tua pergunta…" aria-label="Pergunta">${modo === "asl" && temRecolha ? escapar(recolhido.trim()) : ""}</textarea>
-      <div class="notice warn" style="margin:14px 0 12px">
-        Isto vai ser dito em voz alta na sala. Confirma antes de enviar.
+      <div class="pq-topo">
+        <button class="icon-btn" id="btnVoltar" aria-label="Voltar a editar" title="Editar">${ICONE.voltar || "&#8592;"}</button>
+        <h3>Confirmar a pergunta</h3>
       </div>
-      <div class="field" style="margin-bottom:12px">
-        <label for="vol">Volume</label>
-        <input type="range" id="vol" min="0" max="1" step="0.05" value="${vol}">
+      <div class="pq-confirmar">
+        <p class="muted small" style="margin:0 0 8px">Vai ser dita em voz alta na sala:</p>
+        <div class="pq-texto">«${escapar(texto)}»</div>
+        <div class="field" style="margin-top:18px">
+          <label for="vol">Volume</label>
+          <input type="range" id="vol" min="0" max="1" step="0.05" value="${vol}">
+        </div>
       </div>
-      <button class="btn" id="btnDizer">&#128266; Dizer em voz alta</button>
-      <button class="btn ghost" id="btnCancelar2">Cancelar</button>`;
-
-    $("#txtPergunta", back).focus();
+      <div class="pq-acoes">
+        <button class="btn" id="btnDizer">&#128266; Dizer em voz alta</button>
+        <button class="btn sec" id="btnEditar">Editar</button>
+      </div>`;
     $("#vol", back).oninput = e => store.guardarConfig({ volume: Number(e.target.value) });
-    $("#btnCancelar2", back).onclick = fechar;
-    $("#btnDizer", back).onclick = async () => {
-      const texto = $("#txtPergunta", back).value.trim();
-      if (!texto) return toast("Escreve a pergunta primeiro.");
-      if (!ttsDisponivel) return toast("Este dispositivo não tem síntese de voz.");
+    $("#btnVoltar", back).onclick = passoCamara;
+    $("#btnEditar", back).onclick = passoCamara;
+    $("#btnDizer", back).onclick = () => dizer(true);
+  }
 
+  async function dizer(registar) {
+    if (registar) {
       s.perguntas.push({ t: Date.now(), texto });
       store.guardarSessao(s);
+    }
+    passo.innerHTML = `
+      <div class="speaking">
+        <div class="bars"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="pq-texto">«${escapar(texto)}»</div>
+        <div class="muted" id="estadoFala" role="status">A dizer em voz alta…</div>
+      </div>`;
 
-      passo.innerHTML = `
-        <div class="speaking">
-          <div class="bars"><i></i><i></i><i></i><i></i><i></i></div>
-          <div style="font-size:20px;font-weight:600;text-align:center">«${escapar(texto)}»</div>
-          <div class="muted" id="estadoFala">A dizer em voz alta…</div>
-        </div>`;
+    pararLegenda();
+    const r = await falar(texto, { lingua: "pt-PT", volume: store.config().volume ?? 1 });
+    retomarLegenda();
+    if (!$("#estadoFala", back)) return;
 
-      await falar(texto, { lingua: "pt-PT", volume: store.config().volume ?? 1 });
-      const el = $("#estadoFala", back);
-      if (el) {
-        el.textContent = "A pergunta foi dita.";
-        passo.insertAdjacentHTML("beforeend", `<button class="btn" id="voltarAula">Voltar à aula</button>`);
-        $("#voltarAula", back).onclick = fechar;
-      }
-    };
+    /* O aluno surdo não ouve se saiu som. Por isso o ecrã diz o que aconteceu
+       e, se a voz falhou, deixa mostrar a pergunta em letra grande — o
+       professor lê-a no telemóvel. */
+    const falhou = !r.ok;
+    passo.innerHTML = `
+      <div class="speaking">
+        ${falhou ? "" : `<div class="pq-feito" aria-hidden="true">&#10003;</div>`}
+        <div class="pq-texto">«${escapar(texto)}»</div>
+        <div class="${falhou ? "notice danger" : "muted"}" role="status" style="${falhou ? "margin:0" : ""}">${falhou
+          ? `<strong>Não foi possível dizer em voz alta</strong>${escapar(r.motivo === "sem-api"
+              ? "Este dispositivo não tem síntese de voz."
+              : "Confirma que o volume não está no mínimo. Podes mostrar a pergunta ao professor.")}`
+          : "A pergunta foi dita. Confirma com o volume do telemóvel ligado."}</div>
+      </div>
+      <div class="pq-acoes">
+        <button class="btn" id="btnRepetir">&#128266; Dizer outra vez</button>
+        <button class="btn sec" id="btnMostrar">Mostrar ao professor</button>
+        <button class="btn ghost" id="voltarAula">Voltar à aula</button>
+      </div>`;
+    $("#btnRepetir", back).onclick = () => dizer(false);
+    $("#btnMostrar", back).onclick = mostrarAoProfessor;
+    $("#voltarAula", back).onclick = fechar;
+  }
+
+  /* A pergunta em letra muito grande, para virar o telemóvel ao professor. */
+  function mostrarAoProfessor() {
+    const ecra = document.createElement("div");
+    ecra.className = "pq-mostrar";
+    ecra.setAttribute("role", "dialog");
+    ecra.setAttribute("aria-label", "Pergunta para mostrar ao professor");
+    ecra.innerHTML = `<div class="pq-mostrar-texto">${escapar(texto)}</div>
+      <div class="pq-mostrar-dica">Toca para fechar</div>`;
+    ecra.onclick = () => ecra.remove();
+    document.body.appendChild(ecra);
   }
 
   passoCamara();

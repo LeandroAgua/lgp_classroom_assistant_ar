@@ -37,6 +37,7 @@ class MainActivity : AppCompatActivity() {
     private var pedidoFicheiro: ValueCallback<Array<Uri>>? = null
     private var permissaoWebPendente: PermissionRequest? = null
     private lateinit var ponte: SpeechBridge
+    private lateinit var fala: FalaBridge
 
     private val escolherFicheiro =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -167,6 +168,8 @@ class MainActivity : AppCompatActivity() {
 
         ponte = SpeechBridge(this, webView)
         webView.addJavascriptInterface(ponte, "ContextoSpeech")
+        fala = FalaBridge(this, webView)
+        webView.addJavascriptInterface(fala, "ContextoFala")
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -233,6 +236,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         ponte.libertar()
+        fala.libertar()
         webView.destroy()
         super.onDestroy()
     }
