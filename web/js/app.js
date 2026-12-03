@@ -237,24 +237,7 @@ function ecraNova() {
     <div class="screen">
       <p class="muted">${modoDev()
         ? "Cria uma aula e gera-lhe o glossário. Os materiais de exemplo são texto fixo, o que os torna úteis para comparar a extração com e sem IAG sobre exatamente a mesma entrada."
-        : "Cria a aula a que vais assistir a partir dos materiais do docente, ou escolhe uma já preparada. O glossário é extraído desses materiais, e é ele que vai contextualizar as legendas."}</p>
-
-      <!-- Criar vem primeiro: é o caminho normal, com os materiais da aula a
-           que se vai assistir. As aulas preparadas ficam a seguir, como atalho. -->
-      <section class="card stack" aria-labelledby="tituloCriar">
-        <h3 id="tituloCriar">${modoDev() ? "Criar de raiz" : "Criar uma aula"}</h3>
-        <div class="field"><label for="nUC">Unidade curricular</label><input id="nUC" placeholder="Sistemas Operativos"></div>
-        <div class="field"><label for="nTitulo">Título da aula</label><input id="nTitulo" placeholder="Escalonamento de processos"></div>
-        <div class="field"><label for="nDocente">Docente</label><input id="nDocente" placeholder="Nome do docente"></div>
-        <div class="field">
-          <label>Materiais da aula</label>
-          <div id="materiais"></div>
-          <span class="muted small">Cada página de um PDF conta como um slide, e é assim que a app sabe de que slide veio cada termo.</span>
-        </div>
-        <button class="btn" id="btnCriar" disabled>Criar e extrair</button>
-      </section>
-
-      <div id="estado"></div>
+        : "Escolhe uma aula já preparada, ou cria a aula a que vais assistir a partir dos materiais do docente. O glossário é extraído desses materiais, e é ele que vai contextualizar as legendas."}</p>
 
       <!-- As aulas preparadas aparecem a todos. Escondê-las do aluno obrigava-o
            a colar o texto dos slides à mão antes de poder assistir à aula, o
@@ -262,7 +245,7 @@ function ecraNova() {
            no modo de teste são as contagens de caracteres e termos esperados,
            que servem para medir a extração e nada dizem ao aluno. -->
       <section class="card" aria-labelledby="tituloPreparadas">
-        <h3 id="tituloPreparadas">${modoDev() ? "Ou usar material de exemplo" : "Ou escolhe uma aula preparada"}</h3>
+        <h3 id="tituloPreparadas">${modoDev() ? "Material de exemplo" : "Escolhe uma aula preparada"}</h3>
         <div class="stack" style="margin-top:12px">
           ${AMOSTRAS.map(a => `
             <button class="choice" data-amostra="${a.id}">
@@ -275,6 +258,26 @@ function ecraNova() {
               </span>
             </button>`).join("")}
         </div>
+      </section>
+
+      <div id="estado"></div>
+
+      <!-- Depois das aulas preparadas. Nos testes de usabilidade, 2 de 5
+           participantes começaram por preencher este formulário sem terem
+           visto que havia aulas já prontas (problema 4): o que é atalho para
+           a maioria vai à frente, e criar fica a seguir, com um título que
+           diz que é para quem tem os materiais. -->
+      <section class="card stack" aria-labelledby="tituloCriar">
+        <h3 id="tituloCriar">${modoDev() ? "Criar de raiz" : "Ou cria uma aula nova"}</h3>
+        <div class="field"><label for="nUC">Unidade curricular</label><input id="nUC" placeholder="Sistemas Operativos"></div>
+        <div class="field"><label for="nTitulo">Título da aula</label><input id="nTitulo" placeholder="Escalonamento de processos"></div>
+        <div class="field"><label for="nDocente">Docente</label><input id="nDocente" placeholder="Nome do docente"></div>
+        <div class="field">
+          <label>Materiais da aula</label>
+          <div id="materiais"></div>
+          <span class="muted small">Cada página de um PDF conta como um slide, e é assim que a app sabe de que slide veio cada termo.</span>
+        </div>
+        <button class="btn" id="btnCriar" disabled>Criar e extrair</button>
       </section>
 
     </div>`);
