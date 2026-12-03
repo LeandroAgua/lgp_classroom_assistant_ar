@@ -105,7 +105,10 @@ class SpeechBridge(private val activity: Activity, private val webView: WebView)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, lingua)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            // Três versões por frase: a divergência entre elas é um sinal de
+            // incerteza que não depende do número de confiança (o Android nem
+            // sempre o devolve). Ver legenda.js no lado web.
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             // Mantém a escuta aberta durante as pausas naturais do discurso.
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
@@ -142,12 +145,16 @@ class SpeechBridge(private val activity: Activity, private val webView: WebView)
         }
 
         override fun onResults(results: Bundle?) {
-            val t = primeiro(results)
+            val todas = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            val t = todas?.firstOrNull()?.trim()
             val conf = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()
             if (!t.isNullOrBlank()) {
+                val alternativas = JSONArray()
+                todas?.drop(1)?.forEach { if (it.isNotBlank()) alternativas.put(it.trim()) }
                 emitir("final", JSONObject()
                     .put("texto", t)
-                    .put("confianca", if (conf != null && conf > 0f) conf.toDouble() else 0.9))
+                    .put("confianca", if (conf != null && conf > 0f) conf.toDouble() else 0.9)
+                    .put("alternativas", alternativas))
             }
             aCorrer = false
             reagendar()

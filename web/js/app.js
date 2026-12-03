@@ -5,7 +5,8 @@
 
 import { store } from "./store.js";
 import { SEED, GUIAO_SIMULACAO } from "./seed.js";
-import { indexar, marcar, escapar } from "./glossary.js";
+import { indexar, marcar, escapar, encontrar } from "./glossary.js";
+import { pontuar, acordo, incerteza } from "./legenda.js";
 import { criarASR, asrDisponivel, asrNativo, verificarMicrofone, verificarRede } from "./asr.js";
 import { falar, parar as pararFala, ttsDisponivel } from "./tts.js";
 import * as IA from "./ai.js";
@@ -18,7 +19,7 @@ import * as IAASL from "./asl.js";
 /* Marcador de versão. Serve para responder, sem adivinhar, à pergunta
    "estarei a correr o código novo?" — que é a primeira coisa a confirmar
    quando um botão não faz nada. Aparece no fundo das Definições. */
-export const VERSAO = "2026-11-21.11";
+export const VERSAO = "2026-12-03.1";
 
 /* O que está dentro da app para o ALUNO, e o que está lá para nós.
    Um aluno surdo numa aula precisa de: ver as aulas, iniciar a sessão, ler
@@ -236,25 +237,7 @@ function ecraNova() {
     <div class="screen">
       <p class="muted">${modoDev()
         ? "Cria uma aula e gera-lhe o glossário. Os materiais de exemplo são texto fixo, o que os torna úteis para comparar a extração com e sem IAG sobre exatamente a mesma entrada."
-        : "Cria a aula a que vais assistir a partir dos materiais do docente, ou escolhe uma já preparada. O glossário é extraído desses materiais, e é ele que vai contextualizar as legendas."}</p>
-
-      <!-- Criar vem primeiro e já aberto: é o caminho normal, com os materiais
-           da aula a que se vai assistir. As aulas preparadas ficam a seguir,
-           como atalho. -->
-      <section class="card stack" aria-labelledby="tituloCriar">
-        <h3 id="tituloCriar">${modoDev() ? "Criar de raiz" : "Criar uma aula"}</h3>
-        <div class="field"><label for="nUC">Unidade curricular</label><input id="nUC" placeholder="Sistemas Operativos"></div>
-        <div class="field"><label for="nTitulo">Título da aula</label><input id="nTitulo" placeholder="Escalonamento de processos"></div>
-        <div class="field"><label for="nDocente">Docente</label><input id="nDocente" placeholder="Nome do docente"></div>
-        <div class="field">
-          <label>Materiais da aula</label>
-          <div id="materiais"></div>
-          <span class="muted small">Cada página de um PDF conta como um slide, e é assim que a app sabe de que slide veio cada termo.</span>
-        </div>
-        <button class="btn" id="btnCriar" disabled>Criar e extrair</button>
-      </section>
-
-      <div id="estado"></div>
+        : "Escolhe uma aula já preparada, ou cria a aula a que vais assistir a partir dos materiais do docente. O glossário é extraído desses materiais, e é ele que vai contextualizar as legendas."}</p>
 
       <!-- As aulas preparadas aparecem a todos. Escondê-las do aluno obrigava-o
            a colar o texto dos slides à mão antes de poder assistir à aula, o
@@ -262,7 +245,7 @@ function ecraNova() {
            no modo de teste são as contagens de caracteres e termos esperados,
            que servem para medir a extração e nada dizem ao aluno. -->
       <section class="card" aria-labelledby="tituloPreparadas">
-        <h3 id="tituloPreparadas">${modoDev() ? "Ou usar material de exemplo" : "Ou escolhe uma aula preparada"}</h3>
+        <h3 id="tituloPreparadas">${modoDev() ? "Material de exemplo" : "Escolhe uma aula preparada"}</h3>
         <div class="stack" style="margin-top:12px">
           ${AMOSTRAS.map(a => `
             <button class="choice" data-amostra="${a.id}">
@@ -276,6 +259,27 @@ function ecraNova() {
             </button>`).join("")}
         </div>
       </section>
+
+      <div id="estado"></div>
+
+      <!-- Depois das aulas preparadas. Nos testes de usabilidade, 2 de 5
+           participantes começaram por preencher este formulário sem terem
+           visto que havia aulas já prontas (problema 4): o que é atalho para
+           a maioria vai à frente, e criar fica a seguir, com um título que
+           diz que é para quem tem os materiais. -->
+      <section class="card stack" aria-labelledby="tituloCriar">
+        <h3 id="tituloCriar">${modoDev() ? "Criar de raiz" : "Ou cria uma aula nova"}</h3>
+        <div class="field"><label for="nUC">Unidade curricular</label><input id="nUC" placeholder="Sistemas Operativos"></div>
+        <div class="field"><label for="nTitulo">Título da aula</label><input id="nTitulo" placeholder="Escalonamento de processos"></div>
+        <div class="field"><label for="nDocente">Docente</label><input id="nDocente" placeholder="Nome do docente"></div>
+        <div class="field">
+          <label>Materiais da aula</label>
+          <div id="materiais"></div>
+          <span class="muted small">Cada página de um PDF conta como um slide, e é assim que a app sabe de que slide veio cada termo.</span>
+        </div>
+        <button class="btn" id="btnCriar" disabled>Criar e extrair</button>
+      </section>
+
     </div>`);
 
   $$("[data-amostra]").forEach(b => b.onclick = () => {
@@ -872,11 +876,16 @@ function obterMotor(sid, simular) {
     simTimer: null, simIdx: 0, estado: null, erro: null, ui: null
   };
 
-  m.acrescentar = (texto, confianca) => {
+  m.acrescentar = (texto, confianca, alternativas) => {
     const s = store.sessao(m.sid);
     if (!s || s.fim) { m.parar(); return; }          // a sessão foi terminada ou apagada
     if (!texto) return;
-    s.linhas.push({ t: Date.now(), texto, confianca });
+    // Pontuação aproximada (legenda.js) e acordo entre as versões do
+    // reconhecedor, medido sobre o texto bruto, antes de lhe mexer.
+    const linha = { t: Date.now(), texto: pontuar(texto), confianca };
+    const ac = acordo(texto, alternativas);
+    if (ac !== null) linha.acordo = Math.round(ac * 100) / 100;
+    s.linhas.push(linha);
     store.guardarSessao(s);
     m.ui && m.ui.novaLinha();
   };
@@ -888,7 +897,7 @@ function obterMotor(sid, simular) {
     // RF05b: no Android 13+ estes termos vão para o próprio reconhecedor.
     vocabulario: (aulaMotor?.glossario?.termos || []).map(t => t.termo).filter(Boolean),
     onParcial: (t) => m.ui && m.ui.parcial(t),
-    onFinal: ({ texto, confianca }) => { m.ui && m.ui.parcial(null); m.acrescentar(texto, confianca); },
+    onFinal: ({ texto, confianca, alternativas }) => { m.ui && m.ui.parcial(null); m.acrescentar(texto, confianca, alternativas); },
     onEstado: (e) => { m.estado = e; if (e === "a-ouvir") m.erro = null; m.ui && m.ui.estado(e); },
     onErro: (e) => { m.erro = e.message; m.ui && m.ui.erro(e.message); }
   });
@@ -922,17 +931,18 @@ function obterMotor(sid, simular) {
 }
 
 /** Uma linha da legenda, igual na aula e na transcrição do resumo.
- *  Duas incertezas diferentes, e só esta pertence à legenda: a confiança com
- *  que o reconhecedor ouviu este segmento. É o que diz ao aluno onde não deve
- *  confiar no que está a ler. */
+ *  Duas incertezas diferentes, e só esta pertence à legenda: a que diz se o
+ *  reconhecimento ouviu bem este segmento. É o que diz ao aluno onde não deve
+ *  confiar no que está a ler. Além da confiança que o reconhecedor declara,
+ *  conta quando hesitou entre versões e quando um termo teve de ser corrigido
+ *  (legenda.js). */
 function htmlLinhaLegenda(l, lim, indice) {
-  const incerta = typeof l.confianca === "number" && l.confianca < lim;
+  const inc = incerteza(l, lim, indice);
   return `
-      <div class="linha${incerta ? " incerta" : ""}"${incerta
-        ? ` title="O reconhecimento ouviu esta frase com ${Math.round(l.confianca * 100)}% de confiança."` : ""}>
+      <div class="linha${inc ? " incerta" : ""}"${inc ? ` title="${escapar(inc.motivo)}"` : ""}>
         <span class="t">${horas(l.t)}</span>
         <span class="txt">${marcar(l.texto, indice, { selo: false })}${
-          incerta ? `<i class="marca-incerta" aria-label="frase mal ouvida">${Math.round(l.confianca * 100)}%</i>` : ""}</span>
+          inc ? `<i class="marca-incerta" aria-label="frase mal ouvida: ${escapar(inc.motivo)}">${escapar(inc.rotulo)}</i>` : ""}</span>
       </div>`;
 }
 
@@ -990,6 +1000,7 @@ function ecraSessao(sid) {
     </div>`);
 
   const elLegenda = $("#legenda"), elParcial = $("#parcial"), elEstado = $("#estadoSess");
+  let ultimoParcial = "";
   const btnNovas = $("#btnNovas");
 
   /* Seguir a legenda só quando o aluno já está no fim. Se subiu para reler o
@@ -1058,10 +1069,17 @@ function ecraSessao(sid) {
   // O ecrã liga-se ao motor enquanto estiver à vista.
   m.ui = {
     novaLinha: () => pintar(),
+    /* O resultado provisório também leva os termos destacados e tocáveis.
+       Antes só as frases já fechadas eram marcadas, e o reconhecedor só as
+       fecha quando o professor faz uma pausa: na prática o aluno via o termo
+       passar sem o poder tocar (problema 1 dos testes). Só se volta a
+       desenhar quando o HTML muda, para não perder o toque a meio. */
     parcial: (t) => {
-      if (t == null) { elParcial.hidden = true; return; }
+      if (t == null) { elParcial.hidden = true; ultimoParcial = ""; return; }
       const seguir = noFim();
-      elParcial.hidden = false; $(".txt", elParcial).textContent = t;
+      const html = marcar(t, indice, { selo: false });
+      elParcial.hidden = false;
+      if (html !== ultimoParcial) { $(".txt", elParcial).innerHTML = html; ultimoParcial = html; }
       if (seguir) irParaFim();
     },
     estado: () => { if (!m.simular && !m.emPausa && m.estado === "a-ouvir") mostrarErroAsr(null); mostrarEstado(); },
@@ -1149,6 +1167,18 @@ function ecraSessao(sid) {
     const el = ev.target.closest(".termo");
     if (el) abrirTermo(el.dataset.termo, s, a);
   });
+  /* No resultado provisório o texto é redesenhado várias vezes por segundo, e
+     um clique (que exige descer e subir sobre o mesmo elemento) perdia-se se
+     o texto mudasse a meio do toque. `pointerup` dispara sobre o que estiver
+     debaixo do dedo ao levantar, e o gesto de rolar não o dispara. */
+  elParcial.addEventListener("pointerup", (ev) => {
+    const el = ev.target.closest(".termo");
+    if (el) abrirTermo(el.dataset.termo, s, a);
+  });
+  elParcial.addEventListener("keydown", (ev) => {
+    const el = ev.target.closest(".termo");
+    if (el && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); abrirTermo(el.dataset.termo, s, a); }
+  });
 
   /* Ajustes da legenda: dentro da sessão, numa folha. Antes levavam às
      definições da IAG, que não tinham nenhum ajuste da legenda — e sair da
@@ -1198,7 +1228,7 @@ function ecraSessao(sid) {
 
 /* --- folha de explicação do termo (estado do E04) --- */
 
-async function abrirTermo(termo, s, a) {
+async function abrirTermo(termo, s, a, { registar = true } = {}) {
   const dados = (a?.glossario?.termos || []).find(t => t.termo === termo);
   const back = document.createElement("div");
   back.className = "sheet-back";
@@ -1219,7 +1249,9 @@ async function abrirTermo(termo, s, a) {
   $("#fecharTermo", back).onclick = fechar;
   back.onclick = e => { if (e.target === back) fechar(); };
 
-  if (!s.consultas.includes(termo)) { s.consultas.push(termo); store.guardarSessao(s); }
+  // Consultar depois da aula (no resumo ou na ficha) não altera o registo dos
+  // termos que o aluno precisou de consultar DURANTE a aula (indicador do OBJ01).
+  if (registar && !s.fim && !s.consultas.includes(termo)) { s.consultas.push(termo); store.guardarSessao(s); }
 
   const contexto = s.linhas.slice(-6).map(l => l.texto).join(" ");
   try {
@@ -1492,9 +1524,13 @@ function abrirPergunta(s) {
       </div>
       <div class="pq-acoes">
         <button class="btn" id="btnRepetir">&#128266; Dizer outra vez</button>
+        <button class="btn sec" id="btnOutra">Fazer outra pergunta</button>
         <button class="btn sec" id="btnMostrar">Mostrar ao professor</button>
         <button class="btn ghost" id="voltarAula">Voltar à aula</button>
       </div>`;
+    /* Abre logo um campo novo, sem passar pela transcrição (problema 5). A
+       pergunta anterior já ficou registada; o texto parte vazio. */
+    $("#btnOutra", back).onclick = () => { texto = ""; passoCamara(); };
     $("#btnRepetir", back).onclick = () => dizer(false);
     $("#btnMostrar", back).onclick = mostrarAoProfessor;
     $("#voltarAula", back).onclick = fechar;
@@ -1546,35 +1582,50 @@ async function ecraResumo(sid) {
   }
 
   const pontos = s.resumo?.pontos || [];
+  const indiceResumo = indexar(a?.glossario?.termos || []);
   $("#vista").innerHTML = `
     <div class="card">
       <b>Pontos principais</b>
       ${pontos.length ? pontos.map((p, i) => `
         <div class="ponto">
           <span class="n">${i + 1}</span>
-          <span class="corpo">${escapar(p.texto)}
+          <span class="corpo">${marcar(p.texto, indiceResumo, { selo: false })}
             ${p.slide ? `<span class="slide-ref">slide ${p.slide}</span>` : ""}
             ${p.incerto ? `<span class="slide-ref incerto">incerto</span>` : ""}
           </span>
         </div>`).join("") : `<p class="muted" style="margin-top:10px">Não foi possível gerar pontos a partir desta sessão.</p>`}
       <div class="muted small" style="margin-top:12px">origem: ${escapar(s.resumo?.origem || "—")}</div>
+      ${pontos.some(p => indiceResumo.idx.size && encontrar(p.texto, indiceResumo).length)
+        ? `<div class="muted small" style="margin-top:4px">Toca num termo a amarelo para rever o seu significado.</div>` : ""}
     </div>
+    ${/* A ficha de revisão logo a seguir aos pontos principais, em botão
+         principal: estava no fim da página, ao lado de «Exportar», e um
+         participante não a encontrou (problema 7). */
+      `
+    <a class="btn ficha-destaque" href="#/revisao/${s.id}">
+      Ficha de revisão${s.ficha?.length ? ` <span class="ficha-n">${s.ficha.length} ${s.ficha.length === 1 ? "pergunta" : "perguntas"}</span>` : ""}
+    </a>`}
 
     ${a?.glossario ? `<div class="card"><b>Termos desta aula</b>
       <div class="chips" style="margin-top:10px">${a.glossario.termos.map(t =>
-        `<span class="chip${s.consultas.includes(t.termo) ? "" : " plain"}">${escapar(t.termo)}</span>`).join("")}</div>
-      <div class="muted small" style="margin-top:10px">a amarelo, os termos que consultaste durante a aula</div></div>` : ""}
+        `<button type="button" class="chip${s.consultas.includes(t.termo) ? "" : " plain"}" data-termo-chip="${escapar(t.termo)}">${escapar(t.termo)}</button>`).join("")}</div>
+      <div class="muted small" style="margin-top:10px">a amarelo, os termos que consultaste durante a aula · toca num termo para ver o significado</div></div>` : ""}
 
     ${htmlTranscricao(s, a)}
 
     <div class="row" style="gap:10px">
-      <a class="btn sec" href="#/revisao/${s.id}">Ficha de revisão</a>
       <button class="btn sec" id="btnExportar">Exportar</button>
     </div>
 
     <div class="notice info">Não foi guardado áudio nem vídeo desta aula.</div>`;
 
   $("#btnExportar").onclick = () => exportar(s, a);
+  $("#vista").addEventListener("click", (ev) => {
+    const chip = ev.target.closest("[data-termo-chip]");
+    if (chip) return abrirTermo(chip.dataset.termoChip, s, a, { registar: false });
+    const el = ev.target.closest(".termo");
+    if (el) abrirTermo(el.dataset.termo, s, a, { registar: false });
+  });
 }
 
 /** A legenda completa da aula, para reler dentro da app sem ter de exportar.
@@ -1584,8 +1635,8 @@ async function ecraResumo(sid) {
 function htmlTranscricao(s, a) {
   const linhas = s.linhas || [];
   const lim = limiar();
-  const incertas = linhas.filter(l => typeof l.confianca === "number" && l.confianca < lim).length;
   const indice = indexar(a?.glossario?.termos || []);
+  const incertas = linhas.filter(l => incerteza(l, lim, indice)).length;
   return `
     <details class="card transcricao">
       <summary>
@@ -1594,7 +1645,7 @@ function htmlTranscricao(s, a) {
           incertas ? ` · ${incertas} mal ${incertas === 1 ? "ouvida" : "ouvidas"}` : ""}</span>
       </summary>
       ${linhas.length ? `
-        ${incertas ? `<p class="muted small transcricao-nota">Sublinhado a tracejado, com a percentagem: frase que o reconhecimento ouviu com menos de ${Math.round(lim * 100)}% de confiança. Pode ter sido mal ouvida.</p>` : ""}
+        ${incertas ? `<p class="muted small transcricao-nota">Sublinhado a tracejado: frase que o reconhecimento ouviu com menos de ${Math.round(lim * 100)}% de confiança, em que hesitou entre versões ou em que um termo teve de ser corrigido. Pode ter sido mal ouvida.</p>` : ""}
         <div class="legenda-texto">${linhas.map(l => htmlLinhaLegenda(l, lim, indice)).join("")}</div>`
       : `<p class="muted" style="margin-top:10px">Não ficou nenhuma frase registada nesta aula.</p>`}
     </details>`;
@@ -1684,13 +1735,14 @@ function ecraRevisao(sid) {
   topo({ kicker: "Ficha de revisão", titulo: a?.titulo || "Revisão", voltar: `#/resumo/${s.id}` });
 
   const qs = s.ficha || [];
+  const indiceFicha = indexar(a?.glossario?.termos || []);
   render(`
     <div class="screen">
       ${qs.length ? `<div class="card">${qs.map((q, i) => `
         <div class="qa">
-          <div class="q">${i + 1}. ${escapar(q.pergunta)} ${q.slide ? `<span class="slide-ref">slide ${q.slide}</span>` : ""}</div>
+          <div class="q">${i + 1}. ${marcar(q.pergunta, indiceFicha, { selo: false })} ${q.slide ? `<span class="slide-ref">slide ${q.slide}</span>` : ""}</div>
           <button class="btn ghost sm" data-resp="${i}" style="padding-left:0">Mostrar resposta</button>
-          <div class="a" id="resp${i}" hidden>${escapar(q.resposta)}</div>
+          <div class="a" id="resp${i}" hidden>${marcar(q.resposta, indiceFicha, { selo: false })}</div>
         </div>`).join("")}</div>`
       : `<div class="empty"><div class="big">${ICONE.sessao}</div><p>Sem ficha de revisão para esta sessão.${IA.temChave() ? "" : " Configura uma chave da IAG para a gerar."}</p></div>`}
     </div>`);
@@ -1699,6 +1751,10 @@ function ecraRevisao(sid) {
     const d = $("#resp" + b.dataset.resp);
     d.hidden = !d.hidden;
     b.textContent = d.hidden ? "Mostrar resposta" : "Esconder resposta";
+  });
+  $(".screen").addEventListener("click", (ev) => {
+    const el = ev.target.closest(".termo");
+    if (el) abrirTermo(el.dataset.termo, s, a, { registar: false });
   });
 }
 
@@ -1756,7 +1812,8 @@ function cartaoSessao(s) {
   const data = new Date(s.inicio);
   const lim = limiar();
   const n = s.linhas?.length || 0;
-  const mal = (s.linhas || []).filter(l => typeof l.confianca === "number" && l.confianca < lim).length;
+  const indiceHist = indexar(a?.glossario?.termos || []);
+  const mal = (s.linhas || []).filter(l => incerteza(l, lim, indiceHist)).length;
   const consultas = s.consultas?.length || 0;
   const perguntas = s.perguntas?.length || 0;
   const ponto = s.resumo?.pontos?.[0]?.texto;

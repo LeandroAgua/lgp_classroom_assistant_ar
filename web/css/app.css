@@ -1032,3 +1032,28 @@ body:has(.sess-actions) #devChip{
 @media (prefers-reduced-motion: reduce){
   .pq-input.aceite{animation:none; box-shadow:0 0 0 3px rgba(95,214,141,.85)}
 }
+
+/* ───────── melhorias dos testes de usabilidade (relatório, §10.5) ───────── */
+
+/* Problema 6: os termos do resumo passam a ser tocáveis. Os chips são botões
+   para o teclado e o leitor de ecrã os alcançarem. */
+button.chip{font-family:inherit; cursor:pointer; line-height:inherit}
+button.chip:hover{filter:brightness(.97)}
+button.chip:focus-visible{outline:none; box-shadow:var(--ring)}
+.card .corpo .termo{font-weight:650}
+
+/* Problema 7: a ficha de revisão logo a seguir aos pontos principais. */
+.btn.ficha-destaque{
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  text-decoration:none;
+}
+.ficha-n{
+  font-size:13px; font-weight:650; opacity:.92;
+  background:rgba(255,255,255,.22); padding:3px 10px; border-radius:999px;
+}
+
+/* Problema 3: linhas curtas e bem espaçadas. Sem pontuação nem espaço a
+   legenda lia-se mal; com pontuação, o espaçamento ajuda a ver onde cada
+   frase acaba. */
+#legenda .linha, #parcial.linha{line-height:1.55}
+#legenda .linha + .linha{margin-top:10px}

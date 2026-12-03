@@ -57,6 +57,24 @@ Notas que poupam tempo:
   emulador sem Google Play não existe. Para ver o fluxo sem microfone, usar o
   modo de simulação (ver abaixo).
 
+## Melhorias dos testes de usabilidade
+
+Os testes com cinco utilizadores (relatório, secção 10) deram sete problemas.
+Todos têm correção no código; a numeração é a da tabela 31 do relatório.
+
+| # | Problema | Correção | Onde |
+|---|----------|----------|------|
+| 1 | Termos só tocáveis com pausa do professor | O resultado provisório também destaca os termos e abre a explicação ao toque (`pointerup`, porque o texto é redesenhado várias vezes por segundo) | `app.js` (`ecraSessao`) |
+| 2 | Palavras mal transcritas sem marca de incerteza | Além da confiança do reconhecedor, assinala-se a frase quando as 3 versões do reconhecedor divergem, ou quando um termo do glossário teve de ser corrigido (e não só flexionado). A marca continua a mostrar a percentagem do reconhecedor; o motivo vai no título da frase | `legenda.js`, `glossary.js`, `asr.js`, `SpeechBridge.kt` |
+| 3 | Legenda sem pontuação | Maiúscula inicial, ponto final ou de interrogação e vírgula antes de conectores; mais espaço entre linhas. É uma aproximação: nunca se acrescentam palavras | `legenda.js`, `app.css` |
+| 4 | «Criar uma aula» à frente das aulas preparadas | As aulas preparadas passam à frente; criar fica a seguir, com o título «Ou cria uma aula nova» | `app.js` (`ecraNova`) |
+| 5 | Segunda pergunta obrigava a voltar atrás | Botão «Fazer outra pergunta» abre logo um campo vazio | `app.js` (`abrirPergunta`) |
+| 6 | Termos do resumo não tocáveis | Os termos nos pontos, na ficha e nos chips abrem a explicação. Consultar depois da aula não altera os termos consultados durante a aula | `app.js` (`ecraResumo`, `ecraRevisao`) |
+| 7 | Botão da ficha difícil de encontrar | Botão principal logo a seguir aos pontos principais, com o número de perguntas | `app.js`, `app.css` |
+
+Valores a calibrar com aulas reais: `LIMIAR_ACORDO` (0,7) em `legenda.js`.
+A pontuação é heurística e sem prosódia: não substitui um modelo de pontuação.
+
 ## Modo de teste
 
 A app mostra ao aluno apenas o que ele precisa: as aulas, a sessão com

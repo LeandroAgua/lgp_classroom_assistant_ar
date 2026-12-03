@@ -39,7 +39,11 @@ function criarASRNativo({ lingua, vocabulario, onParcial, onFinal, onErro, onEst
   } catch { glossarioNoReconhecedor = false; }
   window.__contextoSpeech = (tipo, d) => {
     if (tipo === "parcial") onParcial && onParcial(d.texto);
-    else if (tipo === "final") onFinal && onFinal({ texto: d.texto, confianca: d.confianca });
+    else if (tipo === "final") onFinal && onFinal({
+      texto: d.texto,
+      confianca: typeof d.confianca === "number" ? d.confianca : 0.9,   // o Android nem sempre a devolve
+      alternativas: Array.isArray(d.alternativas) ? d.alternativas : []
+    });
     else if (tipo === "estado") { ativo = d.estado === "a-ouvir"; onEstado && onEstado(d.estado); }
     else if (tipo === "erro") onErro && onErro(new Error(d.erro));
   };
@@ -72,7 +76,9 @@ export function criarASR({ lingua = "pt-PT", vocabulario = [], onParcial, onFina
     r.lang = lingua;
     r.continuous = true;
     r.interimResults = true;
-    r.maxAlternatives = 1;
+    // Três versões por frase: a divergência entre elas é um sinal de incerteza
+    // que não depende do número de confiança (legenda.js, problema 2).
+    r.maxAlternatives = 3;
 
     r.onstart = () => { aCorrer = true; reinicios = 0; onEstado && onEstado("a-ouvir"); };
 
@@ -85,7 +91,9 @@ export function criarASR({ lingua = "pt-PT", vocabulario = [], onParcial, onFina
           const conf = typeof alt.confidence === "number" && alt.confidence > 0
             ? alt.confidence
             : 0.9;                                  // alguns browsers não preenchem
-          onFinal && onFinal({ texto: alt.transcript.trim(), confianca: conf });
+          const alternativas = [];
+          for (let k = 1; k < res.length; k++) alternativas.push((res[k].transcript || "").trim());
+          onFinal && onFinal({ texto: alt.transcript.trim(), confianca: conf, alternativas });
         } else {
           parcial += alt.transcript;
         }

@@ -52,6 +52,15 @@ export function parecidos(a, b) {
   return levenshtein(a, b) <= t;
 }
 
+/** «polimorfismos» e «polimorfismo» são o mesmo termo, e o plural não é um
+ *  erro de reconhecimento. Igual, ou uma forma é o início da outra com no
+ *  máximo duas letras a mais (s, es, a, as). */
+export function mesmaPalavraFlexionada(a, b) {
+  if (a === b) return true;
+  const [curta, longa] = a.length <= b.length ? [a, b] : [b, a];
+  return longa.startsWith(curta) && longa.length - curta.length <= 2;
+}
+
 /** Indexa o glossário por número de palavras, para a janela deslizante. */
 export function indexar(termos) {
   const idx = new Map();
@@ -87,7 +96,12 @@ export function encontrar(texto, indice) {
       const hit = candidatos.find(c => parecidos(janela, c.norm));
       if (hit) {
         for (let k = i; k < i + n; k++) ocupado.add(k);
-        achados.push({ inicio: i, fim: i + n, termo: hit, original: brutos.slice(i, i + n).join(" ") });
+        achados.push({
+          inicio: i, fim: i + n, termo: hit, original: brutos.slice(i, i + n).join(" "),
+          // Encontrado só por aproximação, e não por flexão: o reconhecedor
+          // ouviu mal este termo (ver legenda.js).
+          aproximado: !mesmaPalavraFlexionada(janela, hit.norm)
+        });
       }
     }
   }
